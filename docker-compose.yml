@@ -1,0 +1,50 @@
+services:
+  reth:
+    image: ghcr.io/paradigmxyz/reth:v1.9.2
+    container_name: reth
+    user: "${UID}:${GID}"
+    volumes:
+      - /tmp/reth:/data
+      - ./network/jwt.hex:/data/jwt.hex
+      - ./network/genesis.json:/genesis.json
+    # Override entrypoint to be able to init reth with our custom genesis file
+    entrypoint: ["/bin/sh", "-c" , "reth init --datadir /data --chain /genesis.json --log.file.directory /data/logs && reth node --datadir /data --chain /genesis.json --authrpc.addr 0.0.0.0 --http --http.addr 0.0.0.0 --disable-discovery --log.file.directory /data/logs"]
+
+  lighthouse:
+    image: sigp/lighthouse:v8.0.0
+    container_name: lighthouse
+    user: "${UID}:${GID}"
+    volumes:
+      - /tmp/lighthouse:/data
+      - ./network/jwt.hex:/data/jwt.hex
+      - ./network:/skyneth
+    entrypoint: "lighthouse"
+    command: ["bn", "--datadir=/data", "--execution-endpoint", "http://reth:8551", "--execution-jwt", "/data/jwt.hex", "--disable-packet-filter", "--disable-enr-auto-update", "--allow-insecure-genesis-sync", "--testnet-dir=/skyneth", "--suggested-fee-recipient=0x690B9A9E9aa1C9dB991C7721a92d351Db4FaC990", "--staking", "--http", "--http-port=3500", "--http-address=0.0.0.0", "--target-peers=0", "--subscribe-all-subnets", "--disable-peer-scoring", "--debug-level=info"]
+    depends_on:
+      - reth
+
+  validator:
+    image: sigp/lighthouse:v8.0.0
+    container_name: validator
+    user: "${UID}:${GID}"
+    volumes:
+      - /tmp/validator:/data
+      - ./network/validator-keys:/data/validator
+      - ./network:/data/skyneth
+    entrypoint: "lighthouse"
+    command: ["vc", "--datadir=/data/validator", "--testnet-dir=/data/skyneth", "--init-slashing-protection", "--beacon-nodes=http://lighthouse:3500", "--suggested-fee-recipient=0x690B9A9E9aa1C9dB991C7721a92d351Db4FaC990", "--logfile-dir=/data/logs"]
+    depends_on:
+      - reth
+      - lighthouse
+
+  # siren:
+  #   image: sigp/siren:v3.0.4
+  #   container_name: siren
+  #   ports:
+  #     - "8080:80"  # uncomment this line when using `SSL_ENABLED=false`
+  #   environment:
+  #     - SSL_ENABLED=false
+  #     - BEACON_URL=http://lighthouse:5052
+  #   depends_on:
+  #     - reth
+  #     - lighthouse
